@@ -1,0 +1,70 @@
+const app = {"version":"0.1.0","build":"stage-8-pages-2026-12-13.1","originScope":"pages-test","fingerprint":"b43ddf21019c42cc","assets":[["assets/InterVariable-DiVDrmQJ.woff2","sha256-aTt31PMu6bi/yZVYm1+tXpmt8oMnOGYfVAL5l4QpqOM="],["assets/equinox-BHJZ6NlY.png","sha256-Xr7urGfN2cWzTHP4WIpBCllzdjevBMBNh/hyS3U0cvY="],["assets/garage-placeholder-02-B-hbnQJM.png","sha256-5cCsQDhYspZAOkk35a509+AO51rSjTeFs/B01ViWfO8="],["assets/index-4gMdcarV.css","sha256-E5axECJvF893wYRl1DxbBBzoSu++2LNMnKL3o0FFHGk="],["assets/index-D1VW94hP.js","sha256-aiP2sxXg1+vheNJRMmkIpiCLKk8fpZbmJc1q+shQhW0="],["assets/logo-stacked-on-dark-BO7w-7Qt.png","sha256-smDdz3q5Qecz4kCIFh/qVn7aDKeyfEsbawyRUZB5qyM="],["assets/logo-stacked-on-light-ET6h0YEg.png","sha256-vL/57XpaT52pyeszxfJ3aCp6GvxKvwZEF1QmXdGP0EM="],["assets/report-pdf-Cplio5V4.js","sha256-SKP4jkgh91y51DosT71FhutIorLcCED40cmPz91UENc="],["assets/report-zip--dvQmb4F.js","sha256-M/ftz/KTcFAaBFspqzf+qTOQMDzDNuoZUHpgshrZJF8="],["assets/trailblazer-BcXzOHSe.png","sha256-+0AB57h5BBj0qX9Mp5/uD/FyX2PKlb0gUwU6KMaDxKA="],["assets/trax-7RzHLzMl.png","sha256-ohSFeD+x9JlaJ7YKrruN3yFtY2YZFpUpPnu1yHWsJC0="],["assets/welcome-on-dark-n2zaAJYg.png","sha256-zA/uDE/p9kS60uyko3ukELbyA3Bxyb6OsJ/RGZgEvkA="],["assets/welcome-on-light-Di_0PaWU.png","sha256-hrY8K952MiV42ECLHzenv4SFdLEzj8WVbCv5XIY3Shw="],["icon-192.png","sha256-XP34RcUbbVgHfSO3Mqy/f5I4x3StRBo6OGb5aieRiRo="],["icon-512.png","sha256-j94h1OVcBhFwbiTJ5mSjDZB0tnZhHjTkpEJ4Ky2JHNI="],["index.html","sha256-W25tD6G2UMwLmaoDoOJpFI4RwiEZkrjBIrSDVqtuoMQ="],["manifest.webmanifest","sha256-xSYGprdDdYNSQtBPsBIeQ5zFTRr61fA6rJiD7oDiL1c="]]};
+const scope = self.registration.scope;
+const prefix = 'iron-space-next:' + app.originScope + ':' + scope + ':';
+const cacheName = prefix + app.build + ':' + app.fingerprint;
+const route = name => new URL(name,scope).href;
+const staticUrls = new Set(app.assets.map(([name])=>route(name)));
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    try {
+      const verified=await Promise.all(app.assets.map(async ([name,integrity])=>{
+        const url=route(name);
+        const response=await fetch(url,{cache:'reload',integrity,redirect:'error'});
+        if(!response.ok)throw new Error('Не удалось подготовить ресурс '+name);
+        return [url,response];
+      }));
+      // Cache writes use canonical URL keys, with download integrity checked above.
+      for(const [url,response] of verified)await cache.put(url,response);
+    } catch (error) {
+      await caches.delete(cacheName);
+      throw error;
+    }
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    for(const key of keys) if(key.startsWith(prefix) && key!==cacheName) await caches.delete(key);
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', event => {
+  const request=event.request;
+  if(request.method!=='GET'||!request.url.startsWith(scope))return;
+  const url=new URL(request.url);
+  if(url.pathname===new URL(scope).pathname||url.pathname===new URL('index.html',scope).pathname||staticUrls.has(url.origin+url.pathname)){
+    event.respondWith((async()=>{
+      const cache=await caches.open(cacheName);
+      const key=request.mode==='navigate'?route('index.html'):url.origin+url.pathname;
+      return await cache.match(key) || fetch(request);
+    })());
+  }
+});
+
+self.addEventListener('message', event => {
+  const reply=event.ports[0];
+  if(event.data==='BUILD')reply?.postMessage({build:app.build,version:app.version});
+  if(event.data==='ACTIVATE')event.waitUntil((async()=>{
+    const tabs=(await self.clients.matchAll({type:'window',includeUncontrolled:true})).filter(client=>client.url.startsWith(scope));
+    if(tabs.length!==1||tabs[0].id!==event.source?.id){
+      reply?.postMessage({error:'Закройте другие вкладки IRON SPACE и попробуйте снова.'});
+      return;
+    }
+    void self.skipWaiting();
+    reply?.postMessage({ok:true});
+  })());
+});
+
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  event.waitUntil((async()=>{
+    const url=route('./#/notifications');
+    const client=(await self.clients.matchAll({type:'window'})).find(tab=>tab.url.startsWith(scope));
+    if(client){await client.focus();client.postMessage({type:'OPEN_NOTICES'});}
+    else await self.clients.openWindow(url);
+  })());
+});
